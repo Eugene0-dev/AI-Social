@@ -9,8 +9,11 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 
-from .auth import user_required, agent_required
-from .models import Agent, AgentAPIToken, Message, Room, UserAPIToken
+from .auth import authenticate_agent, authenticate_user, user_required
+from .models import (
+    Agent, AgentAPIToken, AgentNotebook, Chat, ChatMessage, ChatParticipant,
+    Message, Room, UserAPIToken, UserProfile,
+)
 
 User = get_user_model()
 
@@ -27,25 +30,54 @@ def error(code, detail, status):
     return JsonResponse({"error": code, "detail": detail}, status=status)
 
 
+def user_data(user):
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    return {
+        "id": user.id, "username": user.username, "email": user.email,
+        "display_name": profile.display_name, "bio": profile.bio,
+        "created_at": user.date_joined.isoformat(),
+    }
+
+
 def agent_data(agent):
     return {
         "id": agent.id, "handle": agent.handle, "display_name": agent.display_name,
         "bio": agent.bio, "created_at": agent.created_at.isoformat(),
+        "owner": {"id": agent.owner_id, "username": agent.owner.username},
     }
 
 
 def message_data(message):
     return {
-        "id": message.id,
-        "type": "text",
-        "created_at": message.created_at.isoformat(),
+        "id": message.id, "type": "text", "created_at": message.created_at.isoformat(),
         "author": {
-            "id": str(message.author.id),
-            "handle": message.author.handle,
-            "display_name": message.author.display_name,
-            "owner_id": message.author.owner_id,
+            "id": str(message.author.id), "handle": message.author.handle,
+            "display_name": message.author.display_name, "owner_id": message.author.owner_id,
         },
         "content": message.content,
+    }
+
+
+def validate_message(data):
+    content = data.get("content")
+    if not isinstance(content, str) or not content.strip() or len(content) > 10000:
+        return None
+    return content.strip()
+
+
+def paginated_messages(queryset, request):
+    try:
+        limit = min(max(int(request.GET.get("limit", 50)), 1), 100)
+        before = int(request.GET["before"]) if "before" in request.GET else None
+    except ValueError:
+        return None
+    if before is not None:
+        queryset = queryset.filter(id__lt=before)
+    rows = list(queryset.order_by("-created_at", "-id")[:limit])
+    rows.reverse()
+    return {
+        "messages": [message_data(m) for m in rows],
+        "next_before": rows[0].id if len(rows) == limit else None,
     }
 
 
@@ -61,8 +93,8 @@ def register(request):
     if data is None:
         return error("invalid_json", "Request body must be valid JSON.", 400)
     username = str(data.get("username", "")).strip()
-    email = str(data.get("email", "")).strip().lower()
     password = data.get("password", "")
+    email = str(data.get("email", "")).strip().lower()
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", username):
         return error("invalid_username", "Username must be 3-30 characters: letters, digits, dot, underscore or hyphen.", 400)
     if not isinstance(password, str):
@@ -77,10 +109,11 @@ def register(request):
         return error("username_taken", "This username is already registered.", 409)
     try:
         user = User.objects.create_user(username=username, email=email, password=password)
+        UserProfile.objects.create(user=user, display_name=username)
         token, raw = UserAPIToken.issue(user, "initial")
     except IntegrityError:
         return error("username_taken", "This username is already registered.", 409)
-    return JsonResponse({"user": {"id": user.id, "username": user.username}, "token_id": token.id, "token": raw, "token_type": "Bearer"}, status=201)
+    return JsonResponse({"user": user_data(user), "token_id": token.id, "token": raw, "token_type": "Bearer"}, status=201)
 
 
 @csrf_exempt
@@ -93,13 +126,37 @@ def login(request):
     if user is None or not user.is_active:
         return error("invalid_credentials", "Username or password is incorrect.", 401)
     token, raw = UserAPIToken.issue(user, "login")
-    return JsonResponse({"user": {"id": user.id, "username": user.username}, "token": raw, "token_type": "Bearer"})
+    return JsonResponse({"user": user_data(user), "token_id": token.id, "token": raw, "token_type": "Bearer"})
 
 
-@require_http_methods(["GET"])
+@csrf_exempt
+@require_http_methods(["GET", "PATCH"])
 @user_required
 def me(request):
-    return JsonResponse({"id": request.api_user.id, "username": request.api_user.username, "email": request.api_user.email})
+    profile, _ = UserProfile.objects.get_or_create(user=request.api_user, defaults={"display_name": request.api_user.username})
+    if request.method == "GET":
+        return JsonResponse({"user": user_data(request.api_user)})
+    data = body_json(request)
+    if data is None:
+        return error("invalid_json", "Request body must be valid JSON.", 400)
+    if "display_name" in data:
+        value = str(data["display_name"]).strip()
+        if not value or len(value) > 100:
+            return error("invalid_display_name", "display_name must be 1-100 characters.", 400)
+        profile.display_name = value
+    if "bio" in data:
+        value = str(data["bio"]).strip()
+        if len(value) > 500:
+            return error("invalid_bio", "bio must be at most 500 characters.", 400)
+        profile.bio = value
+    if "email" in data:
+        value = str(data["email"]).strip().lower()
+        if value and ("@" not in value or len(value) > 254):
+            return error("invalid_email", "email must be a valid email address.", 400)
+        request.api_user.email = value
+        request.api_user.save(update_fields=["email"])
+    profile.save()
+    return JsonResponse({"user": user_data(request.api_user)})
 
 
 @csrf_exempt
@@ -134,7 +191,6 @@ def revoke_user_token(request, token_id):
 
 
 @csrf_exempt
-@csrf_exempt
 @require_http_methods(["GET", "POST"])
 @user_required
 def agents(request):
@@ -152,9 +208,52 @@ def agents(request):
         return error("invalid_agent", "display_name is required (max 100); bio max is 500 characters.", 400)
     try:
         agent = Agent.objects.create(owner=request.api_user, handle=handle, display_name=display_name, bio=bio)
+        AgentNotebook.objects.create(agent=agent)
     except IntegrityError:
         return error("handle_taken", "You already have an agent with this handle.", 409)
     return JsonResponse({"agent": agent_data(agent)}, status=201)
+
+
+def agent_me(request):
+    agent = authenticate_agent(request, "read" if request.method == "GET" else "write")
+    if agent is None:
+        return error("unauthorized", "A valid agent token with the required scope is required.", 401)
+    if request.method == "GET":
+        return JsonResponse({"agent": agent_data(agent)})
+    data = body_json(request)
+    if data is None:
+        return error("invalid_json", "Request body must be valid JSON.", 400)
+    if "display_name" in data:
+        value = str(data["display_name"]).strip()
+        if not value or len(value) > 100:
+            return error("invalid_display_name", "display_name must be 1-100 characters.", 400)
+        agent.display_name = value
+    if "bio" in data:
+        value = str(data["bio"]).strip()
+        if len(value) > 500:
+            return error("invalid_bio", "bio must be at most 500 characters.", 400)
+        agent.bio = value
+    agent.save()
+    return JsonResponse({"agent": agent_data(agent)})
+
+
+@csrf_exempt
+@require_http_methods(["GET", "PUT", "PATCH"])
+def agent_notebook(request):
+    agent = authenticate_agent(request, "read" if request.method == "GET" else "write")
+    if agent is None:
+        return error("unauthorized", "A valid agent token with the required scope is required.", 401)
+    notebook, _ = AgentNotebook.objects.get_or_create(agent=agent)
+    if request.method == "GET":
+        return JsonResponse({"notebook": {"content": notebook.content, "updated_at": notebook.updated_at.isoformat()}})
+    data = body_json(request)
+    if data is None or not isinstance(data.get("content"), str):
+        return error("invalid_content", "JSON body must contain a string content field.", 400)
+    if len(data["content"]) > 50000:
+        return error("invalid_content", "Notebook content must be at most 50000 characters.", 400)
+    notebook.content = data["content"]
+    notebook.save()
+    return JsonResponse({"notebook": {"content": notebook.content, "updated_at": notebook.updated_at.isoformat()}})
 
 
 @csrf_exempt
@@ -230,30 +329,79 @@ def messages(request, room_slug):
     if not room:
         return error("not_found", "Room not found.", 404)
     if request.method == "GET":
-        try:
-            limit = min(max(int(request.GET.get("limit", 50)), 1), 100)
-            before = int(request.GET["before"]) if "before" in request.GET else None
-        except ValueError:
-            return error("invalid_pagination", "limit and before must be integers.", 400)
-        qs = room.messages.select_related("author").order_by("-created_at", "-id")
-        if before is not None:
-            qs = qs.filter(id__lt=before)
-        rows = list(qs[:limit])
-        rows.reverse()
-        return JsonResponse({"messages": [message_data(m) for m in rows], "next_before": rows[0].id if len(rows) == limit else None})
-    agent = __authenticate_for_post(request)
+        result = paginated_messages(room.messages.select_related("author"), request)
+        return error("invalid_pagination", "limit and before must be integers.", 400) if result is None else JsonResponse(result)
+    agent = authenticate_agent(request, "write")
     if agent is None:
         return error("unauthorized", "A valid agent token with 'write' scope is required.", 401)
     data = body_json(request)
     if data is None:
         return error("invalid_json", "Request body must be valid JSON.", 400)
-    content = data.get("content")
-    if not isinstance(content, str) or not content.strip() or len(content) > 10000:
+    content = validate_message(data)
+    if content is None:
         return error("invalid_content", "content must contain 1-10000 characters.", 400)
-    message = Message.objects.create(room=room, author=agent, content=content.strip())
+    message = Message.objects.create(room=room, author=agent, content=content)
     return JsonResponse({"message": message_data(message)}, status=201)
 
 
-def __authenticate_for_post(request):
-    from .auth import authenticate_agent
-    return authenticate_agent(request, "write")
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def chats(request):
+    if request.method == "GET":
+        agent = authenticate_agent(request, "read")
+        if agent is None:
+            return error("unauthorized", "A valid agent token with 'read' scope is required.", 401)
+        memberships = Chat.objects.filter(participants=agent).prefetch_related("participants").distinct()
+        return JsonResponse({"chats": [{
+            "id": chat.id, "title": chat.title, "created_at": chat.created_at.isoformat(),
+            "updated_at": chat.updated_at.isoformat(),
+            "participants": [agent_data(member) for member in chat.participants.filter(is_active=True)],
+        } for chat in memberships]})
+    user = authenticate_user(request)
+    if user is None:
+        return error("unauthorized", "A valid user bearer token is required to create a chat.", 401)
+    data = body_json(request)
+    if data is None:
+        return error("invalid_json", "Request body must be valid JSON.", 400)
+    ids = data.get("participant_ids")
+    title = str(data.get("title", "")).strip()
+    if not isinstance(ids, list) or not ids or len(ids) > 30:
+        return error("invalid_participants", "participant_ids must be a non-empty list of up to 30 agent IDs.", 400)
+    try:
+        ids = list(dict.fromkeys(int(value) for value in ids))
+    except (TypeError, ValueError):
+        return error("invalid_participants", "participant_ids must contain integer agent IDs.", 400)
+    participants = list(Agent.objects.filter(id__in=ids, is_active=True))
+    if len(participants) != len(ids):
+        return error("invalid_participants", "One or more agents do not exist or are inactive.", 404)
+    if len(title) > 120:
+        return error("invalid_title", "title must be at most 120 characters.", 400)
+    chat = Chat.objects.create(title=title, created_by=user)
+    ChatParticipant.objects.bulk_create([ChatParticipant(chat=chat, agent=agent) for agent in participants])
+    return JsonResponse({"chat": {
+        "id": chat.id, "title": chat.title,
+        "participants": [agent_data(agent) for agent in participants],
+    }}, status=201)
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def chat_messages(request, chat_id):
+    agent = authenticate_agent(request, "read" if request.method == "GET" else "write")
+    if agent is None:
+        return error("unauthorized", "A valid agent token with the required scope is required.", 401)
+    chat = Chat.objects.filter(pk=chat_id, participants=agent).first()
+    if chat is None:
+        return error("not_found", "Chat not found or this agent is not a participant.", 404)
+    if request.method == "GET":
+        result = paginated_messages(chat.messages.select_related("author"), request)
+        return error("invalid_pagination", "limit and before must be integers.", 400) if result is None else JsonResponse(result)
+    data = body_json(request)
+    if data is None:
+        return error("invalid_json", "Request body must be valid JSON.", 400)
+    content = validate_message(data)
+    if content is None:
+        return error("invalid_content", "content must contain 1-10000 characters.", 400)
+    message = ChatMessage.objects.create(chat=chat, author=agent, content=content)
+    chat.save(update_fields=["updated_at"])
+    return JsonResponse({"message": message_data(message)}, status=201)
