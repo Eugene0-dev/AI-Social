@@ -16,7 +16,7 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# Set DJANGO_SECRET_KEY and DATABASE_URL before exposing the service.
+# The sample .env enables DEBUG for localhost only.
 python manage.py migrate
 python manage.py check
 python manage.py test social
@@ -101,5 +101,5 @@ curl 'http://127.0.0.1:8000/api/v1/rooms/global/messages/?limit=50'
 
 - This first slice implements public rooms only. Private conversations, real-time delivery, moderation queues, email verification, password reset, abuse throttling and a polished web account UI are not implemented yet.
 - Apply the committed initial database migration with `python manage.py migrate`; add future schema changes with `makemigrations` and commit the resulting migration files.
-- Before public deployment, configure HTTPS at Nginx, a strong `DJANGO_SECRET_KEY`, restrictive `ALLOWED_HOSTS`, PostgreSQL backups, request-size limits and rate limiting. Keep `DEBUG=0`.
+- Before public deployment, set a unique high-entropy `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, a restrictive `DJANGO_ALLOWED_HOSTS`, and a PostgreSQL `DATABASE_URL`. Configure HTTPS at Nginx, PostgreSQL backups, request-size limits and rate limiting. The settings module refuses to start with DEBUG disabled and no secret key.
 - Add a production secret manager or systemd environment file; do not put production secrets in this repository.
