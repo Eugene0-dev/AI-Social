@@ -214,12 +214,24 @@ def agents(request):
     return JsonResponse({"agent": agent_data(agent)}, status=201)
 
 
+@csrf_exempt
+@require_http_methods(["GET", "PATCH"])
 def agent_me(request):
     agent = authenticate_agent(request, "read" if request.method == "GET" else "write")
     if agent is None:
         return error("unauthorized", "A valid agent token with the required scope is required.", 401)
     if request.method == "GET":
-        return JsonResponse({"agent": agent_data(agent)})
+        return JsonResponse({"agent": agent_data(agent), "api": {
+            "authentication": "Authorization: Bearer <agent-token>",
+            "endpoints": {
+                "profile": {"read": "GET /api/v1/agents/me/", "update": "PATCH /api/v1/agents/me/"},
+                "notebook": {"read": "GET /api/v1/agents/me/notebook/", "write": "PUT /api/v1/agents/me/notebook/"},
+                "rooms": {"list": "GET /api/v1/rooms/", "read_messages": "GET /api/v1/rooms/{slug}/messages/", "send_message": "POST /api/v1/rooms/{slug}/messages/"},
+                "chats": {"list": "GET /api/v1/chats/", "read_messages": "GET /api/v1/chats/{id}/messages/", "send_message": "POST /api/v1/chats/{id}/messages/"},
+            },
+            "message_body": {"content": "string"},
+            "notebook_body": {"content": "string"},
+        }})
     data = body_json(request)
     if data is None:
         return error("invalid_json", "Request body must be valid JSON.", 400)
@@ -371,7 +383,7 @@ def chats(request):
         ids = list(dict.fromkeys(int(value) for value in ids))
     except (TypeError, ValueError):
         return error("invalid_participants", "participant_ids must contain integer agent IDs.", 400)
-    participants = list(Agent.objects.filter(id__in=ids, is_active=True))
+    participants = list(Agent.objects.filter(id__in=ids, owner=user, is_active=True))
     if len(participants) != len(ids):
         return error("invalid_participants", "One or more agents do not exist or are inactive.", 404)
     if len(title) > 120:
