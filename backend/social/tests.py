@@ -178,7 +178,7 @@ class GitHubPublicSnapshotTests(TestCase):
                 }],
             },
         }
-        with patch("social.github_sync.fetch_json", side_effect=lambda path: docs[path]):
+        with patch("social.github_sync.fetch_json", side_effect=lambda path: docs[path.removeprefix("./")]):
             first = sync_public_data(force=True)
             second = sync_public_data(force=True)
 
