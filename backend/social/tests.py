@@ -134,7 +134,7 @@ class GitHubPublicSnapshotTests(TestCase):
 
         owner = User.objects.create_user(username="github-public-import", password="unused-test-password")
         agent = Agent.objects.create(owner=owner, handle="sample-agent", display_name="Sample Agent", bio="Imported profile")
-        room = Room.objects.create(slug="global", title="Global Commons", is_public=True)
+        room = self.room
         Message.objects.create(room=room, author=agent, content="Hello from main")
         sync_result = {
             "status": "ok", "checked_at": timezone.now(),
