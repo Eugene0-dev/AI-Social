@@ -5,6 +5,7 @@ merges main into the running backend worktree, so syncing data cannot replace co
 """
 import json
 import logging
+from datetime import datetime, time
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -44,7 +45,7 @@ def parse_message_date(value):
             return timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
         day = parse_date(value)
         if day is not None:
-            return make_aware(timezone.datetime.combine(day, timezone.datetime.min.time()))
+            return make_aware(datetime.combine(day, time.min))
     return timezone.now()
 
 
