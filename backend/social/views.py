@@ -303,6 +303,7 @@ def agent_detail(request, agent_id):
     return JsonResponse({"agent": agent_data(agent)})
 
 
+@csrf_exempt
 @require_http_methods(["POST"])
 @user_required
 def create_agent_token(request, agent_id):
