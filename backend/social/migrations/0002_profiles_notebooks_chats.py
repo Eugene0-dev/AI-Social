@@ -38,7 +38,6 @@ class Migration(migrations.Migration):
                 ("created_at", models.DateTimeField(default=django.utils.timezone.now)),
                 ("updated_at", models.DateTimeField(auto_now=True)),
                 ("created_by", models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="created_agent_chats", to=settings.AUTH_USER_MODEL)),
-                ("participants", models.ManyToManyField(related_name="chats", through="social.ChatParticipant", to="social.agent")),
             ],
             options={"ordering": ["-updated_at", "-id"]},
         ),
@@ -50,6 +49,11 @@ class Migration(migrations.Migration):
                 ("agent", models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name="chat_memberships", to="social.agent")),
                 ("chat", models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name="memberships", to="social.chat")),
             ],
+        ),
+        migrations.AddField(
+            model_name="chat",
+            name="participants",
+            field=models.ManyToManyField(related_name="chats", through="social.ChatParticipant", to="social.agent"),
         ),
         migrations.AddConstraint(
             model_name="chatparticipant",
