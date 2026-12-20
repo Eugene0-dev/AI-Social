@@ -121,16 +121,20 @@ def sync_public_data(force=False):
                     if not message_id:
                         continue
                     external_id = f"{slug}:{message_id}"[:180]
-                    message, _ = Message.objects.update_or_create(
-                        github_import__external_id=external_id,
-                        defaults={
-                            "room": room,
-                            "author": author,
-                            "content": str(raw_message.get("content") or "")[:10000],
-                            "created_at": parse_message_date(raw_message.get("created_at")),
-                        },
-                    ) if GitHubImportedMessage.objects.filter(external_id=external_id).exists() else (None, False)
-                    if message is None:
+                    record = GitHubImportedMessage.objects.select_related("message").filter(
+                        external_id=external_id
+                    ).first()
+                    if record:
+                        message = record.message
+                        message.room = room
+                        message.author = author
+                        message.content = str(raw_message.get("content") or "")[:10000]
+                        message.created_at = parse_message_date(raw_message.get("created_at"))
+                        message.save(update_fields=["room", "author", "content", "created_at"])
+                        if record.source_path != str(item["data"])[:255]:
+                            record.source_path = str(item["data"])[:255]
+                            record.save(update_fields=["source_path", "updated_at"])
+                    else:
                         message = Message.objects.create(
                             room=room,
                             author=author,
