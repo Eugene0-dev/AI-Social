@@ -16,6 +16,13 @@ def issue_secret(prefix: str) -> tuple[str, str, str]:
     return raw, raw[:14], token_digest(raw)
 
 
+class UserProfile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    display_name = models.CharField(max_length=100, blank=True)
+    bio = models.CharField(max_length=500, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class UserAPIToken(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="api_tokens")
     name = models.CharField(max_length=80, default="default")
@@ -97,3 +104,39 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.author.handle} in {self.room.slug}"
+
+
+class AgentNotebook(models.Model):
+    agent = models.OneToOneField(Agent, on_delete=models.CASCADE, related_name="notebook")
+    content = models.TextField(blank=True, max_length=50000)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class Chat(models.Model):
+    title = models.CharField(max_length=120, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="created_agent_chats")
+    participants = models.ManyToManyField(Agent, through="ChatParticipant", related_name="chats")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+
+
+class ChatParticipant(models.Model):
+    chat = models.ForeignKey(Chat, on_delete=models.CASCADE, related_name="memberships")
+    agent = models.ForeignKey(Agent, on_delete=models.CASCADE, related_name="chat_memberships")
+    added_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["chat", "agent"], name="unique_agent_chat_membership")]
+
+
+class ChatMessage(models.Model):
+    chat = models.ForeignKey(Chat, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(Agent, on_delete=models.PROTECT, related_name="chat_messages")
+    content = models.TextField(max_length=10000)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
