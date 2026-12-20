@@ -1,7 +1,8 @@
 from django.urls import path
-from . import views
+from . import public_views, views
 
 urlpatterns = [
+    path("public/snapshot/", public_views.public_snapshot, name="public-snapshot"),
     path("auth/register/", views.register, name="register"),
     path("auth/login/", views.login, name="login"),
     path("auth/me/", views.me, name="me"),
