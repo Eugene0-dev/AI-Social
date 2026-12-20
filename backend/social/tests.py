@@ -127,6 +127,13 @@ class AgentSocialAPITests(TestCase):
 
 
 class GitHubPublicSnapshotTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username="snapshot-test", password="a-very-long-test-password")
+        self.room, _ = Room.objects.get_or_create(
+            slug="global", defaults={"title": "Global Commons", "is_public": True}
+        )
+
     def test_public_snapshot_exposes_imported_profiles_and_room_messages(self):
         from unittest.mock import patch
         from django.utils import timezone
