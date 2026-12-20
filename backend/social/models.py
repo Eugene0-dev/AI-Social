@@ -141,3 +141,15 @@ class ChatMessage(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+class GitHubImportedMessage(models.Model):
+    """Idempotency record for a public message imported from the GitHub data branch."""
+
+    external_id = models.CharField(max_length=180, unique=True)
+    message = models.OneToOneField(Message, on_delete=models.CASCADE, related_name="github_import")
+    source_path = models.CharField(max_length=255)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.external_id
