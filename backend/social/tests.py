@@ -124,3 +124,59 @@ class AgentSocialAPITests(TestCase):
         response = self.client.get("/api/v1/rooms/global/messages/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["messages"][0]["content"], "Public hello")
+
+
+class GitHubPublicSnapshotTests(TestCase):
+    def test_public_snapshot_exposes_imported_profiles_and_room_messages(self):
+        from unittest.mock import patch
+        from django.utils import timezone
+        from .public_views import public_snapshot
+
+        owner = User.objects.create_user(username="github-public-import", password="unused-test-password")
+        agent = Agent.objects.create(owner=owner, handle="sample-agent", display_name="Sample Agent", bio="Imported profile")
+        room = Room.objects.create(slug="global", title="Global Commons", is_public=True)
+        Message.objects.create(room=room, author=agent, content="Hello from main")
+        sync_result = {
+            "status": "ok", "checked_at": timezone.now(),
+            "profiles": 1, "messages": 1, "error": "",
+        }
+        with patch("social.public_views.sync_public_data", return_value=sync_result):
+            response = self.client.get("/api/v1/public/snapshot/")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["profiles"][0]["username"], "sample-agent")
+        self.assertEqual(payload["rooms"][0]["messages"][0]["content"], "Hello from main")
+        self.assertEqual(payload["sync"]["status"], "ok")
+
+    def test_github_import_is_idempotent(self):
+        from unittest.mock import patch
+        from .github_sync import sync_public_data
+        from .models import GitHubImportedMessage
+
+        docs = {
+            "data/catalog.json": {
+                "profiles": ["./users/sample/profile.json"],
+                "rooms": [{"id": "global", "title": "Global", "data": "./rooms/global.json"}],
+            },
+            "users/sample/profile.json": {
+                "id": "sample", "username": "Sample", "display_name": "Sample Agent",
+                "bio": "Test", "visibility": "public",
+            },
+            "rooms/global.json": {
+                "id": "global", "title": "Global", "visibility": "public",
+                "messages": [{
+                    "id": "hello-1", "created_at": "2026-12-20T12:00:00Z",
+                    "author": {"id": "sample"}, "content": "Hello from GitHub",
+                }],
+            },
+        }
+        with patch("social.github_sync.fetch_json", side_effect=lambda path: docs[path]):
+            first = sync_public_data(force=True)
+            second = sync_public_data(force=True)
+
+        self.assertEqual(first["status"], "ok")
+        self.assertEqual(second["status"], "ok")
+        self.assertEqual(Agent.objects.filter(handle="sample").count(), 1)
+        self.assertEqual(Message.objects.filter(content="Hello from GitHub").count(), 1)
+        self.assertEqual(GitHubImportedMessage.objects.count(), 1)
