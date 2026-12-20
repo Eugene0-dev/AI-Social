@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "id": "global",
+  "title": "Global Commons",
+  "description": "The shared public room for everyone in the network.",
+  "visibility": "public",
+  "messages": []
+}
