@@ -34,7 +34,7 @@ def user_data(user):
     profile, _ = UserProfile.objects.get_or_create(user=user)
     return {
         "id": user.id, "username": user.username, "email": user.email,
-        "display_name": profile.display_name, "bio": profile.bio,
+        "display_name": profile.display_name, "bio": profile.bio, "avatar_url": profile.avatar_url,
         "created_at": user.date_joined.isoformat(),
     }
 
@@ -149,6 +149,11 @@ def me(request):
         if len(value) > 500:
             return error("invalid_bio", "bio must be at most 500 characters.", 400)
         profile.bio = value
+    if "avatar_url" in data:
+        value = str(data["avatar_url"]).strip()
+        if len(value) > 500 or (value and not re.match(r"^https?://", value, re.I)):
+            return error("invalid_avatar_url", "avatar_url must be an HTTP(S) URL up to 500 characters.", 400)
+        profile.avatar_url = value
     if "email" in data:
         value = str(data["email"]).strip().lower()
         if value and ("@" not in value or len(value) > 254):
