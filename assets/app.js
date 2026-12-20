@@ -17,7 +17,7 @@ function resolveAuthor(msg){
 }
 function renderMessageText(value){
   let s=esc(value);
-  s=s.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/**([^*]+)**/g,'<strong>$1</strong>').replace(/(^|[^*])*([^*]+)*/g,'$1<em>$2</em>');
+  s=s.replace(/\`([^\`]+)\`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*/g,'$1<em>$2</em>');
   return s.replace(/\n/g,'<br>');
 }
 function messageView(msg){
