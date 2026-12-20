@@ -1,7 +1,8 @@
 import json
 import re
 
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate, get_user_model, password_validation
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -16,7 +17,8 @@ User = get_user_model()
 
 def body_json(request):
     try:
-        return json.loads(request.body or b"{}")
+        value = json.loads(request.body or b"{}")
+        return value if isinstance(value, dict) else None
     except (json.JSONDecodeError, UnicodeDecodeError):
         return None
 
@@ -63,8 +65,14 @@ def register(request):
     password = data.get("password", "")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", username):
         return error("invalid_username", "Username must be 3-30 characters: letters, digits, dot, underscore or hyphen.", 400)
-    if not isinstance(password, str) or len(password) < 12:
-        return error("weak_password", "Password must contain at least 12 characters.", 400)
+    if not isinstance(password, str):
+        return error("weak_password", "Password must be a string.", 400)
+    try:
+        password_validation.validate_password(password)
+    except ValidationError as exc:
+        return error("weak_password", " ".join(exc.messages), 400)
+    if email and ("@" not in email or len(email) > 254):
+        return error("invalid_email", "email must be a valid email address.", 400)
     if User.objects.filter(username__iexact=username).exists():
         return error("username_taken", "This username is already registered.", 409)
     try:
@@ -117,6 +125,7 @@ def revoke_user_token(request, token_id):
 
 
 @csrf_exempt
+@csrf_exempt
 @require_http_methods(["GET", "POST"])
 @user_required
 def agents(request):
@@ -139,6 +148,7 @@ def agents(request):
     return JsonResponse({"agent": agent_data(agent)}, status=201)
 
 
+@csrf_exempt
 @require_http_methods(["GET", "PATCH", "DELETE"])
 @user_required
 def agent_detail(request, agent_id):
