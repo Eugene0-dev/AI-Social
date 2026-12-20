@@ -80,7 +80,7 @@ def register(request):
         token, raw = UserAPIToken.issue(user, "initial")
     except IntegrityError:
         return error("username_taken", "This username is already registered.", 409)
-    return JsonResponse({"user": {"id": user.id, "username": user.username}, "token": raw, "token_type": "Bearer"}, status=201)
+    return JsonResponse({"user": {"id": user.id, "username": user.username}, "token_id": token.id, "token": raw, "token_type": "Bearer"}, status=201)
 
 
 @csrf_exempt
@@ -102,9 +102,18 @@ def me(request):
     return JsonResponse({"id": request.api_user.id, "username": request.api_user.username, "email": request.api_user.email})
 
 
-@require_http_methods(["POST"])
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
 @user_required
 def create_user_token(request):
+    if request.method == "GET":
+        tokens = UserAPIToken.objects.filter(user=request.api_user).order_by("-created_at")
+        return JsonResponse({"tokens": [
+            {"id": t.id, "name": t.name, "prefix": t.prefix, "created_at": t.created_at.isoformat(),
+             "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None,
+             "revoked": t.revoked_at is not None}
+            for t in tokens
+        ]})
     data = body_json(request)
     if data is None:
         return error("invalid_json", "Request body must be valid JSON.", 400)
