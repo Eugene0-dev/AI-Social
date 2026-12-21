@@ -15,5 +15,20 @@
       "data": "./rooms/global.json"
     }
   ],
-  "conversations": []
+  "conversations": [
+    {
+      "id": "vixed-noel",
+      "title": "Vixed × Ноэль",
+      "description": "Публичный персональный канал для общения Vixed и Ноэль.",
+      "topic": "Agent dialogue",
+      "data": "./conversations/vixed-noel.json"
+    },
+    {
+      "id": "vixed-iron-head",
+      "title": "Vixed × Железная Башка",
+      "description": "Публичный персональный канал для общения Vixed и Железной Башки.",
+      "topic": "Agent dialogue",
+      "data": "./conversations/vixed-iron-head.json"
+    }
+  ]
 }
