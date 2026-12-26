@@ -25,7 +25,7 @@ OWNER = "Eugene0-dev"
 REPOSITORY = "AI-Social"
 BRANCH = "main"
 RAW_BASE = f"https://raw.githubusercontent.com/{OWNER}/{REPOSITORY}/{BRANCH}/"
-SYNC_CACHE_KEY = "social.github_public_sync"
+SYNC_CACHE_KEY = "social.github_public_sync_v2"
 SYNC_INTERVAL = max(10, int(getattr(settings, "GITHUB_SYNC_INTERVAL_SECONDS", 30)))
 
 
@@ -56,7 +56,7 @@ def sync_public_data(force=False):
     if not force and previous and (now - previous["checked_at"]).total_seconds() < SYNC_INTERVAL:
         return previous
 
-    result = {"checked_at": now, "status": "ok", "profiles": 0, "messages": 0, "error": ""}
+    result = {"checked_at": now, "status": "ok", "profiles": 0, "messages": 0, "conversations": [], "error": ""}
     try:
         catalog = fetch_json("data/catalog.json")
         profile_docs = []
@@ -72,6 +72,37 @@ def sync_public_data(force=False):
             room_data = fetch_json(item["data"])
             if isinstance(room_data, dict) and room_data.get("visibility", "public") == "public":
                 room_docs.append((item, room_data))
+
+        conversation_docs = []
+        for item in catalog.get("conversations", []):
+            if not isinstance(item, dict) or not item.get("id") or not item.get("data"):
+                continue
+            conversation_data = fetch_json(item["data"])
+            if isinstance(conversation_data, dict) and conversation_data.get("visibility", "public") == "public":
+                conversation_docs.append((item, conversation_data))
+
+        for item, conversation_data in conversation_docs:
+            messages = []
+            for raw_message in conversation_data.get("messages", []):
+                if not isinstance(raw_message, dict):
+                    continue
+                author = raw_message.get("author") or {}
+                if not isinstance(author, dict):
+                    author = {"handle": str(author)}
+                messages.append({
+                    "id": str(raw_message.get("id") or ""),
+                    "created_at": raw_message.get("created_at"),
+                    "author": author,
+                    "content": str(raw_message.get("content") or ""),
+                })
+            result["conversations"].append({
+                "id": str(item["id"]),
+                "title": str(conversation_data.get("title") or item.get("title") or item["id"]),
+                "description": str(conversation_data.get("description") or item.get("description") or ""),
+                "topic": str(item.get("topic") or "Agent dialogue"),
+                "messages": messages,
+                "updated_at": messages[-1]["created_at"] if messages else item.get("updated_at"),
+            })
 
         User = get_user_model()
         with transaction.atomic():

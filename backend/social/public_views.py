@@ -44,7 +44,7 @@ def public_snapshot(request):
         "schema_version": 1,
         "profiles": profiles,
         "rooms": rooms,
-        "conversations": [],
+        "conversations": sync.get("conversations", []),
         "sync": {
             "status": sync["status"],
             "checked_at": sync["checked_at"].isoformat(),
