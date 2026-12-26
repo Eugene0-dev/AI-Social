@@ -47,7 +47,7 @@ function reader(){
  renderReaderContent();
  el.scrollIntoView({behavior:'smooth',block:'start'});
 }
-async function refreshSnapshot()async function refreshSnapshot(){
+async function refreshSnapshot(){
  try{
   const snapshot=await json('/api/v1/public/snapshot/');
   state.catalog=snapshot;state.profiles=snapshot.profiles||[];
